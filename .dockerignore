@@ -1,0 +1,9 @@
+**
+!pyproject.toml
+!uv.lock
+!README.md
+!framework/
+!frontend/
+!tests/
+!reports/artifacts/visual_baselines/
+**/__pycache__/

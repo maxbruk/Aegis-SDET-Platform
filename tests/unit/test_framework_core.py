@@ -3,9 +3,10 @@
 from pathlib import Path
 from unittest.mock import patch
 
+import cv2
 import httpx
+import numpy as np
 import pytest
-from PIL import Image
 
 from framework.api.client import APIConnectionError, APITimeoutError, BaseAPIClient
 from framework.api.models.auth_models import UserRegisterRequest
@@ -62,9 +63,9 @@ class TestFrameworkCore:
         modified = tmp_path / "modified.png"
         diff_out = tmp_path / "diff.png"
 
-        Image.new("RGB", (100, 100), color=(255, 255, 255)).save(baseline)
-        Image.new("RGB", (100, 100), color=(255, 255, 255)).save(identical)
-        Image.new("RGB", (100, 100), color=(0, 0, 0)).save(modified)
+        assert cv2.imwrite(str(baseline), np.full((100, 100, 3), 255, dtype=np.uint8))
+        assert cv2.imwrite(str(identical), np.full((100, 100, 3), 255, dtype=np.uint8))
+        assert cv2.imwrite(str(modified), np.full((100, 100, 3), 0, dtype=np.uint8))
 
         passed_same, pct_same = VisualDiffer.compare_images(
             actual_path=str(identical),

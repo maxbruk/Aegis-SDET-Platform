@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from datetime import UTC, datetime
 from html.parser import HTMLParser
@@ -137,6 +138,8 @@ class LocatorHealer:
     ) -> list[LocatorCandidate]:
         """Rank candidate locators from DOM elements sharing tokens with failed_locator."""
         target_tokens = _tokenize(failed_locator)
+        if not target_tokens or max_candidates <= 0:
+            return []
         elements = cls.parse_dom_elements(html_content)
         scored: list[tuple[float, LocatorCandidate]] = []
 
@@ -153,14 +156,14 @@ class LocatorHealer:
             )
             elem_tokens = _tokenize(searchable)
             overlap = len(target_tokens & elem_tokens)
-            if target_tokens and overlap == 0:
+            if overlap == 0:
                 continue
 
             if attrs.get("data-testid"):
                 testid = attrs["data-testid"]
                 cand = LocatorCandidate(
                     selector=f'[data-testid="{testid}"]',
-                    playwright_expression=f'page.get_by_test_id("{testid}")',
+                    playwright_expression=f"page.get_by_test_id({json.dumps(testid)})",
                     strategy="data-testid",
                     match_value=testid,
                     confidence=min(0.95, 0.72 + 0.08 * overlap),
@@ -168,9 +171,10 @@ class LocatorHealer:
                 )
             elif attrs.get("aria-label"):
                 label = attrs["aria-label"]
+                selector = f"{elem.tag}[aria-label={json.dumps(label, ensure_ascii=False)}]"
                 cand = LocatorCandidate(
-                    selector=f'{elem.tag}[aria-label="{label}"]',
-                    playwright_expression=f'page.locator("{elem.tag}[aria-label=\\"{label}\\"]")',
+                    selector=selector,
+                    playwright_expression=f"page.locator({json.dumps(selector)})",
                     strategy="aria-label",
                     match_value=label,
                     confidence=min(0.88, 0.65 + 0.08 * overlap),
@@ -178,9 +182,14 @@ class LocatorHealer:
                 )
             elif attrs.get("id"):
                 elem_id = attrs["id"]
+                selector = (
+                    f"#{elem_id}"
+                    if re.fullmatch(r"[a-zA-Z_][a-zA-Z0-9_-]*", elem_id)
+                    else f"[id={json.dumps(elem_id, ensure_ascii=False)}]"
+                )
                 cand = LocatorCandidate(
-                    selector=f"#{elem_id}",
-                    playwright_expression=f'page.locator("#{elem_id}")',
+                    selector=selector,
+                    playwright_expression=f"page.locator({json.dumps(selector)})",
                     strategy="id",
                     match_value=elem_id,
                     confidence=min(0.84, 0.60 + 0.08 * overlap),
@@ -189,7 +198,7 @@ class LocatorHealer:
             elif elem.text and elem.tag == "button":
                 cand = LocatorCandidate(
                     selector=f'button:has-text("{elem.text}")',
-                    playwright_expression=f'page.get_by_role("button", name="{elem.text}")',
+                    playwright_expression=f'page.get_by_role("button", name={json.dumps(elem.text)}, exact=True)',
                     strategy="role-name",
                     match_value=elem.text,
                     confidence=min(0.82, 0.58 + 0.08 * overlap),
@@ -235,7 +244,7 @@ class LocatorValidationEngine:
             count = sum(1 for e in elements if e.attrs.get("aria-label") == val)
         elif candidate.strategy == "role-name":
             val = candidate.match_value or candidate.selector.split('"')[1]
-            count = sum(1 for e in elements if e.tag == "button" and val in e.text)
+            count = sum(1 for e in elements if e.tag == "button" and val == e.text)
 
         if count == 1:
             return LocatorValidationResult(
@@ -258,7 +267,12 @@ class LocatorValidationEngine:
     ) -> LocatorValidationResult:
         """Live Playwright uniqueness and actionability probe against the rendered DOM."""
         try:
-            locator = page.locator(candidate.selector)
+            if candidate.strategy == "role-name":
+                locator = page.get_by_role("button", name=candidate.match_value, exact=True)
+            elif candidate.strategy == "data-testid":
+                locator = page.get_by_test_id(candidate.match_value)
+            else:
+                locator = page.locator(candidate.selector)
             count = locator.count()
         except (PlaywrightError, RuntimeError) as exc:
             return LocatorValidationResult(
@@ -271,7 +285,7 @@ class LocatorValidationEngine:
         if count == 1:
             probe_ok = False
             try:
-                probe_ok = bool(locator.first.is_visible() and locator.first.is_enabled())
+                probe_ok = bool(locator.is_visible() and locator.is_enabled())
             except (PlaywrightError, RuntimeError):
                 probe_ok = False
             return LocatorValidationResult(

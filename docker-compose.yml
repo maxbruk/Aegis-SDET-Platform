@@ -1,13 +1,12 @@
 services:
   db:
     image: postgres:16-alpine
-    container_name: aegis-postgres
     environment:
       POSTGRES_USER: aegis
       POSTGRES_PASSWORD: aegis_password
       POSTGRES_DB: aegis_store
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -21,7 +20,6 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
-    container_name: aegis-go-backend
     depends_on:
       db:
         condition: service_healthy
@@ -30,7 +28,7 @@ services:
       DATABASE_URL: "postgres://aegis:aegis_password@db:5432/aegis_store?sslmode=disable"
       JWT_SECRET: "aegis-docker-jwt-secret"
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:3000/health || exit 1"]
       interval: 5s
@@ -40,13 +38,12 @@ services:
 
   storefront:
     image: python:3.12-slim
-    container_name: aegis-storefront-ui
     working_dir: /app
     volumes:
       - ./frontend:/app/frontend:ro
     command: ["python", "-m", "http.server", "8080", "--directory", "frontend"]
     ports:
-      - "5173:8080"
+      - "127.0.0.1:5173:8080"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/')"]
       interval: 5s
@@ -56,18 +53,16 @@ services:
 
   prometheus:
     image: prom/prometheus:v2.53.0
-    container_name: aegis-prometheus
     depends_on:
       backend:
         condition: service_healthy
     volumes:
       - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
     ports:
-      - "9090:9090"
+      - "127.0.0.1:9090:9090"
 
   grafana:
     image: grafana/grafana:11.1.0
-    container_name: aegis-grafana
     depends_on:
       db:
         condition: service_healthy
@@ -83,7 +78,7 @@ services:
       - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
       - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
     ports:
-      - "3001:3000"
+      - "127.0.0.1:3001:3000"
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:3000/api/health || exit 1"]
       interval: 5s
@@ -95,7 +90,6 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: aegis-test-runner
     depends_on:
       db:
         condition: service_healthy

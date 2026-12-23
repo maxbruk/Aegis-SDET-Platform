@@ -6,7 +6,9 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
-from PIL import Image, ImageChops, ImageEnhance
+import cv2
+import numpy as np
+from numpy.typing import NDArray
 
 from framework.config.settings import settings
 
@@ -54,6 +56,38 @@ class VisualComparisonResult:
     metadata: VisualMetadata | None = None
 
 
+Pixels = NDArray[np.uint8]
+
+
+def _load_image(path: str | Path) -> Pixels:
+    """Read color channels without rotating or resizing the screenshot."""
+    data = np.frombuffer(Path(path).read_bytes(), dtype=np.uint8)
+    if data.size:
+        image = cv2.imdecode(data, cv2.IMREAD_COLOR | cv2.IMREAD_IGNORE_ORIENTATION)
+        if image is not None:
+            return np.asarray(image, dtype=np.uint8)
+    raise ValueError(f"Cannot decode screenshot: {path}")
+
+
+def _write_image(path: Path, pixels: Pixels) -> None:
+    ok, encoded = cv2.imencode(path.suffix, pixels)
+    if not ok:
+        raise OSError(f"Cannot encode screenshot: {path}")
+    path.write_bytes(encoded.tobytes())
+
+
+def _size(image: Pixels) -> tuple[int, int]:
+    return image.shape[1], image.shape[0]
+
+
+def _difference_mask(actual: Pixels, baseline: Pixels) -> NDArray[np.bool_]:
+    # Preserve the previous 16-bit fixed-point RGB luma rounding at the cutoff.
+    # OpenCV decodes in BGR order. The same mask drives the score and the overlay.
+    delta = cv2.absdiff(actual, baseline)
+    weights = np.array([7471, 38470, 19595], dtype=np.uint32)
+    return np.greater_equal(delta @ weights + 32768, 12 << 16)
+
+
 class VisualDiffer:
     """Performs strict pixel-level screenshot comparisons without silent masking."""
 
@@ -62,38 +96,14 @@ class VisualDiffer:
         """Explicitly copy an actual screenshot into the golden baseline location."""
         target = Path(baseline_path)
         target.parent.mkdir(parents=True, exist_ok=True)
-        with Image.open(actual_path) as img:
-            img.convert("RGB").save(target)
+        _write_image(target, _load_image(actual_path))
         return target
 
     @staticmethod
-    def _build_highlight_mask(
-        img_actual: Image.Image,
-        img_baseline: Image.Image,
-        diff: Image.Image,
-    ) -> Image.Image:
-        """Render differing pixels in bright red over a dimmed baseline image."""
-        dimmed = ImageEnhance.Brightness(img_baseline).enhance(0.4)
-        luminance = diff.convert("L")
-        mask = luminance.point(lambda px: 255 if px >= 12 else 0)
-        red_overlay = Image.new("RGB", img_actual.size, (239, 68, 68))
-        dimmed.paste(red_overlay, mask=mask)
-        return dimmed
-
-    @staticmethod
-    def _build_side_by_side(
-        img_baseline: Image.Image,
-        diff_highlight: Image.Image,
-        img_actual: Image.Image,
-    ) -> Image.Image:
+    def _build_side_by_side(baseline: Pixels, highlighted: Pixels, actual: Pixels) -> Pixels:
         """Compose baseline, highlighted diff, and actual images horizontally."""
-        width, height = img_baseline.size
-        gap = 8
-        canvas = Image.new("RGB", (width * 3 + gap * 2, height), (30, 41, 59))
-        canvas.paste(img_baseline, (0, 0))
-        canvas.paste(diff_highlight, (width + gap, 0))
-        canvas.paste(img_actual, (width * 2 + gap * 2, 0))
-        return canvas
+        gap = np.full((baseline.shape[0], 8, 3), (59, 41, 30), dtype=np.uint8)
+        return np.concatenate((baseline, gap, highlighted, gap, actual), axis=1)
 
     @classmethod
     def compare_images_detailed(
@@ -116,8 +126,7 @@ class VisualDiffer:
         if not os.path.exists(baseline_str):
             if should_update:
                 cls.update_baseline(actual_str, baseline_str)
-                with Image.open(actual_str) as img:
-                    size = img.size
+                size = _size(_load_image(actual_str))
                 return VisualComparisonResult(
                     passed=True,
                     mismatch_percent=0.0,
@@ -137,11 +146,10 @@ class VisualDiffer:
                 metadata=metadata,
             )
 
-        with Image.open(actual_str) as raw_actual, Image.open(baseline_str) as raw_baseline:
-            img_actual = raw_actual.convert("RGB")
-            img_baseline = raw_baseline.convert("RGB")
+        img_actual = _load_image(actual_str)
+        img_baseline = _load_image(baseline_str)
 
-        if img_actual.size != img_baseline.size:
+        if _size(img_actual) != _size(img_baseline):
             if should_update:
                 cls.update_baseline(actual_str, baseline_str)
                 return VisualComparisonResult(
@@ -150,8 +158,8 @@ class VisualDiffer:
                     reason="baseline_updated",
                     baseline_path=baseline_str,
                     actual_path=actual_str,
-                    actual_size=img_actual.size,
-                    baseline_size=img_actual.size,
+                    actual_size=_size(img_actual),
+                    baseline_size=_size(img_actual),
                     metadata=metadata,
                 )
             return VisualComparisonResult(
@@ -160,30 +168,25 @@ class VisualDiffer:
                 reason="dimension_mismatch",
                 baseline_path=baseline_str,
                 actual_path=actual_str,
-                actual_size=img_actual.size,
-                baseline_size=img_baseline.size,
+                actual_size=_size(img_actual),
+                baseline_size=_size(img_baseline),
                 metadata=metadata,
             )
 
-        diff = ImageChops.difference(img_actual, img_baseline)
-        bbox = diff.getbbox()
-        if not bbox:
+        if np.array_equal(img_actual, img_baseline):
             return VisualComparisonResult(
                 passed=True,
                 mismatch_percent=0.0,
                 reason="matched",
                 baseline_path=baseline_str,
                 actual_path=actual_str,
-                actual_size=img_actual.size,
-                baseline_size=img_baseline.size,
+                actual_size=_size(img_actual),
+                baseline_size=_size(img_baseline),
                 metadata=metadata,
             )
 
-        stat = diff.convert("L")
-        histogram = stat.histogram()
-        total_pixels = img_actual.width * img_actual.height
-        perceptual_diff_pixels = sum(histogram[12:])
-        mismatch_percent = (perceptual_diff_pixels / total_pixels) * 100.0
+        mask = _difference_mask(img_actual, img_baseline)
+        mismatch_percent = (np.count_nonzero(mask) / mask.size) * 100.0
 
         if mismatch_percent > mismatch_threshold_percent:
             if should_update:
@@ -194,19 +197,20 @@ class VisualDiffer:
                     reason="baseline_updated",
                     baseline_path=baseline_str,
                     actual_path=actual_str,
-                    actual_size=img_actual.size,
-                    baseline_size=img_actual.size,
+                    actual_size=_size(img_actual),
+                    baseline_size=_size(img_actual),
                     metadata=metadata,
                 )
 
             diff_target = Path(diff_str)
             diff_target.parent.mkdir(parents=True, exist_ok=True)
-            highlighted = cls._build_highlight_mask(img_actual, img_baseline, diff)
-            highlighted.save(diff_target)
+            highlighted = (img_baseline * 0.4).astype(np.uint8)
+            highlighted[mask] = (68, 68, 239)
+            _write_image(diff_target, highlighted)
 
             side_by_side_target = diff_target.with_name(f"{diff_target.stem}_side_by_side.png")
             composite = cls._build_side_by_side(img_baseline, highlighted, img_actual)
-            composite.save(side_by_side_target)
+            _write_image(side_by_side_target, composite)
 
             return VisualComparisonResult(
                 passed=False,
@@ -216,8 +220,8 @@ class VisualDiffer:
                 actual_path=actual_str,
                 diff_output_path=str(diff_target),
                 side_by_side_path=str(side_by_side_target),
-                actual_size=img_actual.size,
-                baseline_size=img_baseline.size,
+                actual_size=_size(img_actual),
+                baseline_size=_size(img_baseline),
                 metadata=metadata,
             )
 
@@ -227,8 +231,8 @@ class VisualDiffer:
             reason="within_threshold",
             baseline_path=baseline_str,
             actual_path=actual_str,
-            actual_size=img_actual.size,
-            baseline_size=img_baseline.size,
+            actual_size=_size(img_actual),
+            baseline_size=_size(img_baseline),
             metadata=metadata,
         )
 

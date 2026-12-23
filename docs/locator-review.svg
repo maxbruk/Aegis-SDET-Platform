@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 424" width="1200" height="424" role="img" aria-labelledby="title desc">
+  <title id="title">AEGIS checkout diagnosis</title>
+  <desc id="desc">Three browser probes keep the failed test red. Only one visible, enabled match can proceed to human review.</desc>
+  <rect width="1200" height="424" rx="18" fill="#101924"/>
+  <g font-family="Arial, Helvetica, sans-serif" font-size="24" fill="#f4f7fb">
+    <g fill="#69e7cf" font-size="19" font-weight="bold" letter-spacing="3">
+      <text x="44" y="50">AEGIS  /  LOCATOR REVIEW</text>
+    </g>
+    <rect x="899" y="25" rx="18" width="256" height="39" fill="#442635"/>
+    <circle cx="924" cy="44" r="6" fill="#ff8993"/>
+    <text x="941" y="51" fill="#ffadb4" font-size="18" font-weight="bold" letter-spacing="1">TEST STILL FAILED</text>
+    <text x="44" y="114" font-size="41" font-weight="bold">Can this checkout button replace the old one?</text>
+    <text x="44" y="168" font-family="Consolas, Liberation Mono, monospace" fill="#f6b1af">#old-checkout</text>
+    <path d="M254 160h65m-11-10 11 10-11 10" fill="none" stroke="#809caf" stroke-width="2.5"/>
+    <text x="348" y="168" font-family="Consolas, Liberation Mono, monospace" fill="#8cead6">page.get_by_test_id("checkout")</text>
+    <g stroke="#314252">
+      <path d="M44 206H1156M44 276H1156M44 346H1156"/>
+    </g>
+    <g fill="none" stroke-width="2.5">
+      <g stroke="#8cead6">
+        <rect x="47" y="226" width="63" height="30" rx="6" fill="#1a403f"/><path d="m68 240 7 7 14-14"/>
+      </g>
+      <g stroke="#a9b8c9">
+        <rect x="47" y="296" width="63" height="30" rx="6" stroke-dasharray="5 4"/><path d="M70 311h17"/>
+        <rect x="47" y="366" width="41" height="30" rx="6"/><rect x="96" y="366" width="41" height="30" rx="6"/>
+      </g>
+    </g>
+    <g font-weight="bold">
+      <text x="176" y="249">One match</text>
+      <text x="176" y="319">One match</text>
+      <text x="176" y="389">Two matches</text>
+    </g>
+    <g fill="#b8cad9">
+      <text x="481" y="249">Visible and enabled</text>
+      <text x="481" y="319">Disabled</text>
+      <text x="481" y="389">Ambiguous</text>
+    </g>
+    <g text-anchor="end" font-weight="bold">
+      <text x="1154" y="249" fill="#8cead6">Send for human review</text>
+      <text x="1154" y="319" fill="#ffc091">Reject suggestion</text>
+      <text x="1154" y="389" fill="#ffc091">Reject suggestion</text>
+    </g>
+  </g>
+</svg>

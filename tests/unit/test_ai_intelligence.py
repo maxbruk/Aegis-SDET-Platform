@@ -154,3 +154,8 @@ class TestAIFailureIntelligence:
         assert report.locator_audit.validation_status == "validated"
         assert report.locator_audit.suggested_locator == 'page.locator("#submit-order")'
         assert report.locator_audit.approval_status == "pending_human_approval"
+
+    def test_healer_needs_evidence_and_a_positive_limit(self) -> None:
+        html = "<button>Pay</button>"
+        assert LocatorHealer.suggest_candidates("*", html) == []
+        assert LocatorHealer.suggest_candidates("Pay", html, max_candidates=0) == []
